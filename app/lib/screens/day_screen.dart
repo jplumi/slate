@@ -8,21 +8,26 @@ import '../models/task.dart';
 import '../services/task_storage.dart';
 import '../widgets/task_tile.dart';
 import '../widgets/add_task_sheet.dart';
+import 'calendar_screen.dart';
 
 extension _IntLet on int {
   T let<T>(T Function(int) f) => f(this);
 }
 
+enum _SelectionAction { delete, moveNextDay, moveToDate }
+
 class DayScreen extends StatefulWidget {
   final DateTime date;
   final SyncService syncService;
   final bool tapAnywhereToAdd;
+  final ValueChanged<DateTime>? onNavigateToDate;
 
   const DayScreen(
       {super.key,
       required this.date,
       required this.syncService,
-      required this.tapAnywhereToAdd});
+      required this.tapAnywhereToAdd,
+      this.onNavigateToDate});
 
   @override
   State<DayScreen> createState() => DayScreenState();
@@ -30,6 +35,9 @@ class DayScreen extends StatefulWidget {
 
 class DayScreenState extends State<DayScreen> {
   List<Task> _tasks = [];
+
+  void reload() => _loadTasks();
+
   final Set<String> _selectedIds = {};
   bool _loading = true;
   final _uuid = const Uuid();
@@ -163,6 +171,71 @@ class DayScreenState extends State<DayScreen> {
       _tasks.removeWhere((t) => ids.contains(t.id));
       _selectedIds.clear();
     });
+  }
+
+  void _onSelectionAction(_SelectionAction action) {
+    switch (action) {
+      case _SelectionAction.delete:
+        _confirmDeleteSelected();
+      case _SelectionAction.moveNextDay:
+        _onMoveNextDay();
+      case _SelectionAction.moveToDate:
+        _onMoveToDate();
+    }
+  }
+
+  void _onMoveNextDay() {
+    _moveSelectedToDate(widget.date.add(const Duration(days: 1)));
+  }
+
+  Future<void> _onMoveToDate() async {
+    final picked = await Navigator.push<DateTime>(
+      context,
+      PageRouteBuilder(
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            CalendarScreen(selectedDate: widget.date),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 1),
+              end: Offset.zero,
+            ).animate(
+                CurvedAnimation(parent: animation, curve: Curves.easeOut)),
+            child: child,
+          );
+        },
+      ),
+    );
+    if (picked != null) await _moveSelectedToDate(picked);
+  }
+
+  Future<void> _moveSelectedToDate(DateTime targetDate) async {
+    final ids = _selectedIds.toList();
+    if (ids.isEmpty) return;
+
+    final target = DateTime(targetDate.year, targetDate.month, targetDate.day);
+    if (target == widget.date) {
+      setState(() => _selectedIds.clear());
+      return;
+    }
+
+    final targetTasks = await TaskStorage.loadTasks(target);
+    var sortOrder = targetTasks.isEmpty ? 0 : targetTasks.last.sortOrder + 1;
+    final moved = _tasks
+        .where((t) => ids.contains(t.id))
+        .map((t) => t.copyWith(date: target, sortOrder: sortOrder++))
+        .toList();
+
+    await TaskStorage.saveTasks(moved);
+    widget.syncService.scheduleSync();
+
+    if (mounted) {
+      setState(() {
+        _tasks.removeWhere((t) => ids.contains(t.id));
+        _selectedIds.clear();
+      });
+    }
+    widget.onNavigateToDate?.call(target);
   }
 
   void _deleteTask(String id) {
@@ -336,15 +409,55 @@ class DayScreenState extends State<DayScreen> {
             ),
           ),
           const Spacer(),
-          TextButton.icon(
-            onPressed: _confirmDeleteSelected,
-            icon: const Icon(Icons.delete_outline,
-                size: 18, color: AppTheme.accentRed),
-            label: const Text('Delete',
-                style: TextStyle(
-                    color: AppTheme.accentRed,
-                    fontWeight: FontWeight.w700,
-                    fontFamily: 'sans-serif')),
+          PopupMenuButton<_SelectionAction>(
+            icon: const Icon(Icons.more_vert, color: AppTheme.neutralLight),
+            tooltip: 'More actions',
+            onSelected: _onSelectionAction,
+            itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: _SelectionAction.moveNextDay,
+                child: Row(
+                  children: [
+                    Icon(Icons.event_available,
+                        size: 18, color: AppTheme.neutralLight),
+                    SizedBox(width: 12),
+                    Text('Move to next day',
+                        style: TextStyle(
+                            color: AppTheme.neutralLight,
+                            fontFamily: 'sans-serif')),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: _SelectionAction.moveToDate,
+                child: Row(
+                  children: [
+                    Icon(Icons.calendar_month_rounded,
+                        size: 18, color: AppTheme.neutralLight),
+                    SizedBox(width: 12),
+                    Text('Move to…',
+                        style: TextStyle(
+                            color: AppTheme.neutralLight,
+                            fontFamily: 'sans-serif')),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: _SelectionAction.delete,
+                child: Row(
+                  children: [
+                    Icon(Icons.delete_outline,
+                        size: 18, color: AppTheme.accentRed),
+                    SizedBox(width: 12),
+                    Text('Delete',
+                        style: TextStyle(
+                            color: AppTheme.accentRed,
+                            fontWeight: FontWeight.w700,
+                            fontFamily: 'sans-serif')),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),

@@ -67,6 +67,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _navigateToDate(DateTime date) {
+    final state = _keyForIndex(_indexFromDate(date)).currentState;
+    if (state is DayScreenState) state.reload();
+    _jumpToDate(date);
+  }
+
   void _openCalendar() async {
     final selected = await Navigator.push<DateTime>(
       context,
@@ -161,6 +167,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   date: date,
                   syncService: widget.syncService,
                   tapAnywhereToAdd: true,
+                  onNavigateToDate: _navigateToDate,
                 );
               },
             ),

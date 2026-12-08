@@ -56,12 +56,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> pumpDayScreen(WidgetTester tester) async {
+  Future<void> pumpDayScreen(WidgetTester tester,
+      {ValueChanged<DateTime>? onNavigateToDate}) async {
     await tester.pumpWidget(MaterialApp(
       home: DayScreen(
         date: date,
         syncService: syncService,
         tapAnywhereToAdd: false,
+        onNavigateToDate: onNavigateToDate,
       ),
     ));
     await settle(tester);
@@ -82,7 +84,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2 selected'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     expect(find.text('Delete 2 tasks?'), findsOneWidget);
 
@@ -95,6 +99,38 @@ void main() {
     expect(await tester.runAsync(() => TaskStorage.loadTasks(date)), isEmpty);
 
     // Let the debounced sync timer fire so no timer outlives the test.
+    await tester.pump(const Duration(milliseconds: 1300));
+    await settle(tester);
+  });
+
+  testWidgets('move to next day updates date and navigates', (tester) async {
+    await tester.runAsync(seed);
+    DateTime? navigatedTo;
+    await pumpDayScreen(tester, onNavigateToDate: (d) => navigatedTo = d);
+
+    await tester.longPress(find.text('Alpha'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bravo'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move to next day'));
+    await settle(tester);
+    await settle(tester);
+
+    final tomorrow = date.add(const Duration(days: 1));
+    expect(navigatedTo, tomorrow);
+    expect(find.text('Alpha'), findsNothing);
+    expect(find.text('Bravo'), findsNothing);
+    expect(await tester.runAsync(() => TaskStorage.loadTasks(date)), isEmpty);
+
+    final moved =
+        await tester.runAsync(() => TaskStorage.loadTasks(tomorrow)) ?? [];
+    expect(moved.map((t) => t.id), ['a', 'b']);
+    expect(moved.map((t) => t.sortOrder), [0, 1]);
+
     await tester.pump(const Duration(milliseconds: 1300));
     await settle(tester);
   });

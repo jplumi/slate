@@ -64,6 +64,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
                     date: _selectedDate,
                     syncService: widget.syncService,
                     tapAnywhereToAdd: false,
+                    onNavigateToDate: _selectDate,
                   ),
                 ),
               ],
